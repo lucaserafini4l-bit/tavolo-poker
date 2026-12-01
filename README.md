@@ -28,3 +28,9 @@ Ogni telefono ha la sua copia dei dati: timer e frecce non si sincronizzano tra 
 I consigli presuppongono avversari con mani casuali e chi vince prende tutto. Usali come guida, non come garanzia.
 
 Tutto il codice gira nel browser: nessun dato viene inviato a server esterni.
+
+---
+
+## Tavolo Live (carte e voti sui telefoni)
+
+Pagina separata in `live/`: il PC inserisce le carte, i telefoni le vedono e votano Fold, Check/Chiama o Rilancia; il PC mostra media e mediana dei voti. Non dà consigli di gioco. Istruzioni in [`live/GUIDA.md`](live/GUIDA.md).
