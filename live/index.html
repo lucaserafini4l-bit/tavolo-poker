@@ -241,11 +241,11 @@ function startHost(){
   function load(){try{var o=JSON.parse(localStorage.getItem(LS)||'null');if(o&&/^[A-Z0-9]{6}$/.test(o.code||'')&&Date.now()-o.ts<12*3600e3)return o;}catch(e){}return null;}
   var sv=load();
   var S=sv?{code:sv.code,hand:sv.hand|0||1,hole:cleanCards(sv.hole,2),board:cleanCards(sv.board,5),open:!!sv.open,revealed:!!sv.revealed,
-            call:Number(sv.call)||0,round:sv.round|0,votes:sv.votes||{},players:sv.players||{}}
-         :{code:newCode(),hand:1,hole:[null,null],board:[null,null,null,null,null],open:false,revealed:false,call:0,round:0,votes:{},players:{}};
+            call:Number(sv.call)||0,round:sv.round|0,votes:sv.votes||{},players:sv.players||{},timer:(sv.timer===0||sv.timer>0)?Math.min(300,sv.timer|0):15,deadline:Number(sv.deadline)||0}
+         :{code:newCode(),hand:1,hole:[null,null],board:[null,null,null,null,null],open:false,revealed:false,call:0,round:0,votes:{},players:{},timer:15,deadline:0};
   var SEEN={};             // dev -> {v, at}: ultimo segno di vita dei telefoni
   var active=0;
-  function save(){if(closing)return;try{localStorage.setItem(LS,JSON.stringify({code:S.code,ts:Date.now(),hand:S.hand,hole:S.hole,board:S.board,open:S.open,revealed:S.revealed,call:S.call,round:S.round,votes:S.votes,players:S.players}));}catch(e){}}
+  function save(){if(closing)return;try{localStorage.setItem(LS,JSON.stringify({code:S.code,ts:Date.now(),hand:S.hand,hole:S.hole,board:S.board,open:S.open,revealed:S.revealed,call:S.call,round:S.round,votes:S.votes,players:S.players,timer:S.timer,deadline:S.deadline}));}catch(e){}}
 
   var joinUrl=location.origin+location.pathname+'?t='+S.code+(PS?'&ps='+encodeURIComponent(PS):'');
   APP.innerHTML=
@@ -259,9 +259,9 @@ function startHost(){
   +'<div class="panel" id="qrPanel"><h2>Entra dal telefono</h2><div class="row" style="margin-top:0;align-items:flex-start"><div id="qr" style="flex:0 0 240px"></div>'
   +'<div style="flex:1;min-width:150px"><div class="muted">Codice del tavolo</div><div class="code num" id="codeBig"></div><div class="url" id="joinUrl"></div><div class="row"><button id="bCopy">Copia link</button></div></div></div></div>'
   +'<div class="panel"><h2>Voto</h2>'
-  +'<div class="row" style="margin-top:0"><div style="width:170px"><label for="callAmt">Importo da chiamare</label><input id="callAmt" type="number" min="0" step="any" value="0" inputmode="decimal"></div></div>'
+  +'<div class="row" style="margin-top:0"><div style="width:170px"><label for="callAmt">Importo da chiamare</label><input id="callAmt" type="number" min="0" step="any" value="0" inputmode="decimal"></div><div style="width:130px"><label for="timerSec">Timer (secondi, 0 = nessuno)</label><input id="timerSec" type="number" min="0" max="300" step="1" value="15" inputmode="numeric"></div></div>'
   +'<div class="row"><button class="primary" id="bOpen">Apri voto</button><button id="bClose">Chiudi e mostra</button><button id="bNext">Nuova mano</button></div>'
-  +'<div id="players"></div><div id="results"></div></div>'
+  +'<div id="clock" class="num" style="font-size:56px;font-weight:700;text-align:center;margin-top:10px" hidden></div><div id="players"></div><div id="results"></div></div>'
   +'</section></div></div>';
   $('hCode').textContent=S.code;$('codeBig').textContent=S.code;
   $('qr').innerHTML=qrSvg(joinUrl);$('joinUrl').textContent=joinUrl;
@@ -323,7 +323,8 @@ function startHost(){
     el.textContent=status.t;el.className='pill '+(status.ok?'ok':status.bad?'bad':'');
     $('hHand').textContent=S.hand;
     $('bOpen').disabled=S.open;$('bClose').disabled=!S.open;
-    $('callAmt').disabled=S.open;
+    $('callAmt').disabled=S.open;$('timerSec').disabled=S.open;
+    if(document.activeElement!==$('timerSec'))$('timerSec').value=S.timer;
     if(document.activeElement!==$('callAmt'))$('callAmt').value=S.call;
   }
   function render(){renderCards();renderPlayers();renderStatus();}
@@ -331,6 +332,7 @@ function startHost(){
   function pubState(){
     return {hand:S.hand,hole:S.hole,board:S.board,open:S.open,revealed:S.revealed,call:S.call,round:S.round,
       npl:Object.keys(S.players).length,nvoted:Object.keys(S.votes).length,
+      left:(S.open&&S.deadline)?Math.max(0,(S.deadline-Date.now())/1000):null,
       result:(S.revealed&&!S.open)?computeResult(S):null,ts:Date.now()};
   }
   var pushing=false,pendingPush=false,pushFail=false,closing=false;
@@ -348,12 +350,25 @@ function startHost(){
 
   // azioni
   function clearVotes(){return dbReq('DELETE',S.code,'votes').catch(function(){});}
-  $('bOpen').onclick=function(){S.round++;S.votes={};S.open=true;S.revealed=false;save();render();clearVotes().then(pushPub);};
-  $('bClose').onclick=function(){
-    dbReq('GET',S.code,'votes').then(function(v){if(v)ingestVotes(v);}).catch(function(){}).then(function(){S.open=false;S.revealed=true;changed();});
-  };
+  $('bOpen').onclick=function(){S.round++;S.votes={};S.open=true;S.revealed=false;S.deadline=S.timer>0?Date.now()+S.timer*1000:0;save();render();clearVotes().then(pushPub);};
+  var closingVote=false;
+  function closeVote(){
+    if(!S.open||closingVote)return;closingVote=true;
+    dbReq('GET',S.code,'votes').then(function(v){if(v)ingestVotes(v);}).catch(function(){}).then(function(){S.open=false;S.revealed=true;S.deadline=0;closingVote=false;changed();});
+  }
+  $('bClose').onclick=closeVote;
+  $('timerSec').oninput=function(){var v=parseInt(this.value,10);S.timer=isFinite(v)&&v>0?Math.min(300,v):0;save();};
+  function clockTick(){
+    var c=$('clock');
+    if(S.open&&S.deadline){
+      var left=Math.max(0,Math.ceil((S.deadline-Date.now())/1000));
+      c.hidden=false;c.textContent=left;c.style.color=left<=5?'var(--red)':'';
+      if(Date.now()>=S.deadline)closeVote();
+    }else c.hidden=true;
+  }
+  setInterval(clockTick,250);
   $('bNext').onclick=function(){
-    S.hand++;S.hole=[null,null];S.board=[null,null,null,null,null];S.votes={};S.open=false;S.revealed=false;S.call=0;S.round++;active=0;save();render();clearVotes().then(pushPub);
+    S.hand++;S.hole=[null,null];S.board=[null,null,null,null,null];S.votes={};S.open=false;S.revealed=false;S.call=0;S.round++;S.deadline=0;active=0;save();render();clearVotes().then(pushPub);
   };
   $('callAmt').oninput=function(){var v=parseFloat(String(this.value).replace(',','.'));S.call=isFinite(v)&&v>0?Math.round(v*100)/100:0;save();pushPub();};
   $('bQr').onclick=function(){var p=$('qrPanel');p.style.display=p.style.display==='none'?'':'none';};
@@ -434,9 +449,9 @@ function startPhone(){
      +'<div class="panel" id="pVote"><div id="pWait" class="muted">In attesa che il voto si apra…</div>'
      +'<div id="pForm" hidden><h2>Cosa facciamo?</h2><div class="seg"><button type="button" data-a="fold">Fold</button><button type="button" data-a="call" id="segCall">Check</button><button type="button" data-a="raise">Rilancia</button></div>'
      +'<div id="amtRow" hidden style="margin-bottom:10px"><label for="pAmt">Importo del rilancio</label><input id="pAmt" inputmode="decimal" autocomplete="off" placeholder="0"></div>'
-     +'<button class="primary big" id="pSend" style="width:100%" disabled>Invia voto</button><div class="err" id="pErr"></div><div class="vote-mine" id="pMine"></div><div class="muted" id="pCount" style="margin-top:6px"></div></div>'
+     +'<button class="primary big" id="pSend" style="width:100%" disabled>Invia voto</button><div class="err" id="pErr"></div><div class="vote-mine" id="pMine"></div><div id="pClock" class="num" style="font-size:44px;font-weight:700;text-align:center" hidden></div><div class="muted" id="pCount" style="margin-top:6px"></div></div>'
      +'<div id="pRes" hidden></div></div></div>';
-    var ST=null,sel=null,lastRound=-1,mine=null,joined=false,full=false,tsVal=null,tsAt=Date.now(),w=null;
+    var ST=null,sel=null,lastRound=-1,mine=null,joined=false,full=false,tsVal=null,tsAt=Date.now(),w=null,leftAt=0;
     function setStatus(t,ok,bad){var e=$('pStatus');e.textContent=t;e.className='pill '+(ok?'ok':bad?'bad':'');}
     function refreshSend(){
       var ok=false;
@@ -477,7 +492,8 @@ function startPhone(){
       if(!m||typeof m!=='object'||typeof m.hand!=='number'){ST=null;joined=false;statusTick();return;}
       if(m.ts!==tsVal){tsVal=m.ts;tsAt=Date.now();}
       ST={hand:m.hand|0,hole:cleanCards(m.hole,2),board:cleanCards(m.board,5),open:!!m.open,revealed:!!m.revealed,
-          call:Number(m.call)||0,round:m.round|0,npl:m.npl|0,nvoted:m.nvoted|0,result:m.result||null};
+          call:Number(m.call)||0,round:m.round|0,npl:m.npl|0,nvoted:m.nvoted|0,result:m.result||null,left:(typeof m.left==='number')?m.left:null};
+      leftAt=Date.now();
       if(ST.round!==lastRound){
         lastRound=ST.round;sel=null;mine=null;$('pAmt').value='';$('pErr').textContent='';
         var r=ST.round;
@@ -490,6 +506,14 @@ function startPhone(){
       join();
       render();statusTick();
     }
+    function clockTick(){
+      var c=$('pClock');
+      if(ST&&ST.open&&ST.left!==null){
+        var left=Math.max(0,Math.ceil(ST.left-(Date.now()-leftAt)/1000));
+        c.hidden=false;c.textContent=left>0?left:'Tempo scaduto';c.style.color=left<=5?'var(--red)':'';
+      }else c.hidden=true;
+    }
+    setInterval(clockTick,250);
     function statusTick(){
       if(!online())setStatus(net.everOk?'Riconnessione…':'Connessione…',false,net.everOk);
       else if(!ST)setStatus('Tavolo non trovato: controlla il codice o aspetta il PC',false,true);
