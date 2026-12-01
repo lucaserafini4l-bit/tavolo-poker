@@ -15,8 +15,9 @@ Indirizzo: `https://lucaserafini4l-bit.github.io/tavolo-poker/live/` (dopo la pu
 1. Sul PC tocca le tue due carte e poi flop, turn e river nel selettore. I telefoni le vedono subito.
 2. Se c'è una puntata da pareggiare scrivi l'**importo da chiamare** sul PC: sui telefoni il bottone diventa "Chiama X".
 3. Premi **Apri voto**. Ognuno sceglie Fold, Check/Chiama o Rilancia (con l'importo) e preme **Invia voto**. Può cambiarlo finché il voto è aperto.
-4. Sul PC vedi chi ha votato, ma non cosa. Con **Chiudi e mostra** compaiono i voti, i conteggi, la media e la mediana.
-5. Per la strada successiva inserisci le nuove carte e premi di nuovo **Apri voto**. A fine mano premi **Nuova mano**.
+4. **Timer:** con **Apri voto** parte un conto alla rovescia di 15 secondi (visibile su PC e telefoni). Allo scadere il voto si chiude da solo e compare il risultato. Puoi cambiare i secondi nel campo "Timer" prima di aprire (0 = nessun limite).
+5. Sul PC vedi chi ha votato, ma non cosa. Con **Chiudi e mostra** compaiono i voti, i conteggi, la media e la mediana.
+6. Per la strada successiva inserisci le nuove carte e premi di nuovo **Apri voto**. A fine mano premi **Nuova mano**.
 
 ## Come si calcolano media e mediana
 
