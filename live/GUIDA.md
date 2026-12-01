@@ -28,13 +28,14 @@ Indirizzo: `https://lucaserafini4l-bit.github.io/tavolo-poker/live/` (dopo la pu
 ## Se qualcosa non va
 
 - **Il PC ricarica la pagina:** il tavolo, le carte e i voti si conservano per 12 ore e i telefoni si riconnettono da soli in pochi secondi.
-- **Un telefono perde il segnale:** si riconnette da solo. Se il codice non viene trovato, controlla che il PC abbia la pagina aperta.
-- **Un telefono non riesce proprio a collegarsi:** capita su alcune reti. Riprova dai dati mobili o dallo stesso wifi del PC.
+- **Un telefono perde il segnale:** si riconnette da solo. Se compare "Tavolo non trovato", controlla il codice e che il PC abbia la pagina aperta.
+- **Compare "Il PC non risponde":** il PC ha perso internet o la pagina è chiusa. Appena torna online i telefoni riprendono da soli.
 - **Nuovo tavolo:** il pulsante in alto crea un nuovo codice (serve un nuovo QR).
 
 ## Note tecniche
 
-- Il collegamento è diretto tra browser (PeerJS/WebRTC). Il servizio gratuito di PeerJS serve solo a far incontrare i dispositivi, i dati di gioco non passano da lì.
-- Chiunque conosca il codice del tavolo vede le carte: il codice è casuale e il tavolo scade dopo 12 ore senza uso.
-- Massimo 10 giocatori. Librerie incluse in `vendor/` (PeerJS e qrcode-generator, licenza MIT).
+- I dati passano da un database gratuito Firebase Realtime Database (piano Spark, senza carta, server in Belgio): il PC scrive carte e stato in `tables/<codice>/pub`, i telefoni scrivono nome e voto. Funziona anche tra reti diverse (wifi e dati mobili) perché non serve il collegamento diretto tra dispositivi.
+- Aggiornamenti in tempo reale (streaming) con controllo ogni 4 secondi di riserva.
+- Chiunque conosca il codice del tavolo (6 caratteri casuali) può leggere carte e voti: non usarlo per dati sensibili. "Nuovo tavolo" cancella il vecchio tavolo dal database.
+- Massimo 10 giocatori. Libreria inclusa in `vendor/` (qrcode-generator, licenza MIT).
 - Non è collegato a 888poker: le carte le inserisci tu a mano.
