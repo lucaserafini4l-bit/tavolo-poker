@@ -28,6 +28,17 @@ var TB = (function () {
   function seatWon(g, s) { return (+s.prize || 0) + seatBounty(g, s); }
   function seatNet(g, s) { return seatWon(g, s) - (+g.buyin || 0) * (1 + (+s.r || 0)); }
   function isCards(s, n) { return typeof s === 'string' && s.length === n * 2 && /^([AKQJT98765432][shdc])+$/.test(s); }
+  // Giocatori abituali: compaiono subito, senza doverli registrare. I nuovi si aggiungono dall'app.
+  var ROSTER = ['Kingserse', 'Crypto', 'Uboss', 'Trece', 'Tacos', 'Bresh', 'Chris', 'Mado', 'Joele', 'Pepoz', 'Giovi', 'Gero', 'Calesse'];
+  function withRoster(db) {
+    var players = db.players || (db.players = {});
+    var taken = Object.keys(players).map(function (id) { return String(players[id].n).toLowerCase(); });
+    ROSTER.forEach(function (n) {
+      var id = 'r-' + n.toLowerCase();
+      if (!players[id] && taken.indexOf(n.toLowerCase()) < 0) players[id] = { n: n, t: 0 };
+    });
+    return db;
+  }
   // Ultima mano del testa a testa: due carte a testa, tavolo da 0 a 5, nessun doppione.
   function handError(w, l, b) {
     if (!w.length && !l.length && !b.length) return '';
@@ -106,6 +117,6 @@ var TB = (function () {
     })[0] || null;
   }
 
-  return { MIN_GAMES: MIN_GAMES, list: list, mods: mods, resolve: resolve, nameOf: nameOf, games: games, pays: pays, seatNet: seatNet, seatWon: seatWon, seatBounty: seatBounty, isCards: isCards, handError: handError, stats: stats, rank: rank, settle: settle, prizes: prizes, sharedGame: sharedGame };
+  return { MIN_GAMES: MIN_GAMES, ROSTER: ROSTER, withRoster: withRoster, list: list, mods: mods, resolve: resolve, nameOf: nameOf, games: games, pays: pays, seatNet: seatNet, seatWon: seatWon, seatBounty: seatBounty, isCards: isCards, handError: handError, stats: stats, rank: rank, settle: settle, prizes: prizes, sharedGame: sharedGame };
 })();
 if (typeof module !== 'undefined') module.exports = TB;
