@@ -12,9 +12,15 @@ Password e codice non stanno nel codice del sito: servono a calcolare l'indirizz
 ## Durante la serata
 
 1. Ognuno apre il link, scrive il proprio nome e la password del gruppo.
-2. Uno apre la serata (data, quota, taglia, casa). Gli altri premono **Mi siedo**.
+2. Uno sceglie data, quota, taglia, casa e **i giocatori al tavolo**, poi preme **Avvia partita**. Chi arriva dopo si aggiunge o preme **Mi siedo**.
 3. Si segnano rientri ed eliminazioni.
 4. **Chiudi la partita**: ordine di arrivo, premi, ultima mano del testa a testa.
+
+## Operazioni giocatori
+
+La scheda **Operazioni** registra chi ha fatto cosa: partite avviate, chiuse, annullate o cancellate, giocatori aggiunti o tolti, rientri, eliminazioni, pagamenti, nuovi nomi e profili uniti o rinominati. Dal sito le voci non si modificano né si cancellano. Il registro riporta il nome con cui si è entrati: con la password comune non prova chi avesse il telefono.
+
+Dopo un aggiornamento che aggiunge dati (come questo) le regole Firebase vanno rigenerate e pubblicate di nuovo, con la stessa password e lo stesso codice.
 
 ## Cosa si vede
 

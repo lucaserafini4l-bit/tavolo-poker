@@ -15,6 +15,7 @@ var TBR = (function () {
       players: once("['n','t']"),
       games: once("['d','buyin','s','t']"),
       pays: once("['f','to','c','t']"),
+      ops: once("['by','n','t','m']"),
       mods: { $id: { '.write': '!data.exists() && ' + unlock + '.exists() && ' + unlock + '.val() > now - 60000' } },
       live: { '.write': true }
     };

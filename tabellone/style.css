@@ -46,7 +46,7 @@ details summary{cursor:pointer;font-size:13.5px;color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
 th,td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--muted);font-weight:600}
 .scroll{overflow-x:auto}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#0a120f;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#0a120f;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);padding-bottom:env(safe-area-inset-bottom,0px)}
 nav button{background:none;border:0;height:62px;display:grid;place-content:center;justify-items:center;gap:3px;color:var(--muted);font:600 12px/1 var(--display);letter-spacing:.04em;text-transform:uppercase}
 nav button b{font-size:20px;line-height:1;font-weight:400}nav button[aria-current="page"]{color:var(--brass)}
 #toast{position:fixed;left:12px;right:12px;bottom:76px;z-index:9;max-width:616px;margin:0 auto;background:var(--card);color:var(--cardink);border-radius:12px;padding:12px 14px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.5)}
@@ -62,3 +62,6 @@ nav button b{font-size:20px;line-height:1;font-weight:400}nav button[aria-curren
 .ranks{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.ranks .btn{padding:0}.ranks [aria-pressed="true"]{background:var(--brass);color:var(--brassink)}
 .suit{background:var(--card);color:var(--cardink);border:0;border-radius:10px;min-height:48px;font-size:26px}.suit.red{color:var(--red)}.suit:disabled{opacity:.3}
 .final{display:flex;flex-wrap:wrap;gap:12px}.final>span{display:flex;flex-wrap:wrap;gap:3px;align-content:start;max-width:100%}.final small{width:100%;font-size:12px;color:var(--muted)}
+.picks{display:flex;flex-wrap:wrap;gap:6px}.picks .btn[aria-pressed="true"]{background:var(--brass);border-color:var(--brass);color:var(--brassink)}
+.line.op{gap:2px;overflow-wrap:anywhere}
+@media(max-width:429px){nav button{font-size:10.5px;letter-spacing:0}}

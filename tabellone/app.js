@@ -4,7 +4,8 @@
   var LS = 'tabellone-v1';
   var app = document.getElementById('app'), nav = document.getElementById('nav'), who = document.getElementById('who');
   var session = null, db = {}, seen = '', loaded = false, offline = false;
-  var ui = { view: 'serata', sort: 'net', closing: false, order: [], prizes: {}, note: '', admin: '', open: { d: today(), where: '', buyin: '', bounty: '' }, hu: { w: [], l: [], b: [] }, slot: 'w', rank: '', newName: '', login: { name: '', pw: '' }, merge: { a: '', b: '' }, rename: { a: '', b: '' }, error: '', pick: null, confirm: '' };
+  var ui = { view: 'serata', sort: 'net', closing: false, order: [], prizes: {}, note: '', admin: '', open: { d: today(), where: '', buyin: '', bounty: '' }, hu: { w: [], l: [], b: [] }, slot: 'w', rank: '', newName: '', login: { name: '', pw: '' }, merge: { a: '', b: '' }, rename: { a: '', b: '' }, error: '', pick: null, confirm: '', sel: null, busy: false };
+  var opsData = null, opsLimit = 200, opsBusy = false, opsBlocked = false;
 
   // ---------- utilità ----------
   function $(id) { return document.getElementById(id); }
@@ -24,14 +25,15 @@
   }
   var toastT;
   function toast(t) { var el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(function () { el.hidden = true; }, 4500); }
+  function whenIt(t) { return new Date(+t).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
   function store(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function read(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 
   // ---------- rete ----------
-  function req(method, path, body) {
+  function req(method, path, body, query) {
     var o = { method: method, cache: 'no-store' };
     if (body !== undefined) o.body = JSON.stringify(body);
-    return fetch(DB + '/' + path + '.json', o).then(function (r) {
+    return fetch(DB + '/' + path + '.json' + (query ? '?' + query : ''), o).then(function (r) {
       if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; e.denied = r.status === 401 || r.status === 403; throw e; }
       return r.json();
     });
@@ -40,13 +42,59 @@
   function put(path, body) { return req('PUT', root() + '/' + path, body); }
   function fail(e) { toast(e && e.denied ? 'Il database ha rifiutato il salvataggio.' : 'Nessuna connessione: riprova tra poco.'); }
 
+  // Le operazioni si leggono a parte e solo le ultime, per non appesantire gli aggiornamenti.
+  function fetchData(key) {
+    var parts = ['players', 'games', 'pays', 'mods', 'live'];
+    return Promise.all(parts.map(function (p) { return req('GET', 'boccio/' + key + '/' + p); })).then(function (v) {
+      var d = {};
+      parts.forEach(function (p, i) { if (v[i]) d[p] = v[i]; });
+      return TB.withRoster(d);
+    });
+  }
+  function fetchOps() {
+    if (!session) return Promise.resolve();
+    return req('GET', root() + '/ops', undefined, 'orderBy=%22%24key%22&limitToLast=' + opsLimit).then(function (v) { opsData = v || {}; update(); }).catch(function () {});
+  }
+
+  // ---------- registro delle operazioni ----------
+  var opsQueue = read(LS + '-ops') || [];
+  function stamp(t) { return ('0000000000000' + t).slice(-13); }
+  function logOp(text, o) {
+    o = o || {};
+    var t = Date.now();
+    var item = { key: o.key || session.key, id: o.id || stamp(t) + '-' + newId().slice(0, 8), op: { by: o.by || session.pid, n: o.n || session.name, t: t, m: text } };
+    opsQueue = opsQueue.filter(function (x) { return x.id !== item.id; }).concat(item).slice(-500);
+    store(LS + '-ops', opsQueue);
+    flushOps();
+  }
+  function flushOps() {
+    if (opsBusy || !session) return;
+    var item = opsQueue.filter(function (x) { return x.key === session.key; })[0];
+    if (!item) return;
+    opsBusy = true;
+    var url = 'boccio/' + item.key + '/ops/' + item.id;
+    function sent() {
+      opsQueue = opsQueue.filter(function (x) { return x.id !== item.id; });
+      store(LS + '-ops', opsQueue);
+      (opsData = opsData || {})[item.id] = item.op;
+      opsBusy = false; opsBlocked = false; update(); flushOps();
+    }
+    req('PUT', url, item.op).then(sent).catch(function (e) {
+      if (!e.denied) { opsBusy = false; return; }
+      req('GET', url).then(function (x) {
+        if (x) return sent();
+        opsBusy = false; opsBlocked = true; update();
+      }).catch(function () { opsBusy = false; });
+    });
+  }
+
   function refresh(onlyLive) {
     if (!session) return Promise.resolve();
-    return req('GET', root() + (onlyLive ? '/live' : '')).then(function (d) {
+    return (onlyLive ? req('GET', root() + '/live') : fetchData(session.key)).then(function (d) {
       if (onlyLive) {
         db.live = d;
         if (d && Object.keys(d.s || {}).some(function (id) { return !(db.players && db.players[id]); })) return refresh();
-      } else { db = TB.withRoster(d || {}); loaded = true; }
+      } else { db = d; loaded = true; if (ui.view === 'operazioni') fetchOps(); }
       offline = false; update();
     }).catch(function (e) {
       if (e.denied) { logout(); ui.error = 'Accesso rifiutato: password sbagliata o database non ancora attivato.'; render(); }
@@ -54,30 +102,33 @@
     });
   }
   // Ridisegna solo se i dati sono cambiati e nessuno sta scrivendo in un campo.
+  function signature() { return JSON.stringify(db) + JSON.stringify(opsData) + offline + loaded + opsBlocked; }
   function update() {
-    var now = JSON.stringify(db) + offline + loaded;
+    var now = signature();
     var f = document.activeElement;
     if (now === seen || (f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName))) return;
     render();
   }
   // Partite chiuse senza rete: restano sul telefono e partono appena possibile.
   function flush() {
+    flushOps();
     var box = read(LS + '-outbox') || [];
     if (!session || !box.length) return;
     var item = box[0];
+    function record() { if (item.text) logOp(item.text, { key: item.key, id: stamp(item.game.t) + '-' + item.id, by: item.who.by, n: item.who.n }); }
     function done(msg) {
       store(LS + '-outbox', (read(LS + '-outbox') || []).filter(function (x) { return x.id !== item.id; }));
       clearLive(item.id); toast(msg); refresh().then(flush);
     }
-    req('PUT', 'boccio/' + item.key + '/games/' + item.id, item.game).then(function () { done('Partita salvata.'); }).catch(function (e) {
+    req('PUT', 'boccio/' + item.key + '/games/' + item.id, item.game).then(function () { record(); done('Partita salvata.'); }).catch(function (e) {
       if (!e.denied) return;
-      req('GET', 'boccio/' + item.key + '/games/' + item.id).then(function (g) { if (g) done('La partita era già stata salvata.'); }).catch(function () {});
+      req('GET', 'boccio/' + item.key + '/games/' + item.id).then(function (g) { if (!g) return; if (g.t === item.game.t && g.by === item.game.by) record(); done('La partita era già stata salvata.'); }).catch(function () {});
     });
   }
   function clearLive(id) { req('GET', root() + '/live').then(function (l) { if (l && l.id === id) return req('DELETE', root() + '/live'); }).then(function () { return refresh(true); }).catch(function () {}); }
 
   // ---------- accesso ----------
-  function logout() { session = null; db = {}; loaded = false; store(LS, null); ui.pick = null; ui.admin = ''; ui.login.pw = ''; }
+  function logout() { session = null; db = {}; loaded = false; store(LS, null); ui.pick = null; ui.admin = ''; ui.login.pw = ''; ui.sel = null; opsData = null; opsBlocked = false; }
   function findByName(data, name) {
     var m = TB.mods(data), n = name.toLowerCase();
     var hit = Object.keys(data.players || {}).filter(function (id) {
@@ -89,8 +140,8 @@
     var name = ui.login.name.replace(/\s+/g, ' ').trim().slice(0, 16), pw = ui.login.pw;
     if (!name || !pw) { ui.error = 'Scrivi il tuo nome e la password del gruppo.'; return render(); }
     TBR.groupKey(pw).then(function (key) {
-      return req('GET', 'boccio/' + key).then(function (data) {
-        data = TB.withRoster(data || {}); ui.error = '';
+      return fetchData(key).then(function (data) {
+        ui.error = '';
         var pid = findByName(data, name);
         session = { key: key, name: name, pid: pid }; db = data; loaded = true;
         if (pid) return enter(pid);
@@ -111,16 +162,41 @@
 
   // ---------- serata ----------
   function live() { var l = db.live; return l && l.id && l.buyin >= 0 ? l : null; }
+  function pn(id) { var m = TB.mods(db); return TB.nameOf(db, m, TB.resolve(m, id)); }
+  function mine() { return TB.resolve(TB.mods(db), session.pid); }
+  function crowd(ids) { return ids.length + (ids.length === 1 ? ' giocatore' : ' giocatori'); }
+  function stakes(o) { return 'buy-in ' + eur(+o.buyin) + (+o.bounty > 0 ? ', taglia ' + eur(+o.bounty) : ', senza taglie'); }
+  function nightOf(o) { return 'partita del ' + itDate(o.d); }
+  function selected() {
+    var m = TB.mods(db);
+    return Object.keys(ui.sel || {}).filter(function (id) { return ui.sel[id] && db.players && db.players[id] && TB.resolve(m, id) === id; });
+  }
   function openNight() {
     var buyin = cents(ui.open.buyin || String(lastBuyin() / 100));
     if (!buyin) return toast('Inserisci la quota di iscrizione.');
     if (!ui.open.d) return toast('Scegli la data.');
     var bounty = cents(ui.open.bounty || String(lastBounty() / 100));
     if (bounty === null || bounty >= buyin) return toast('La taglia deve essere più bassa della quota (0 = senza taglie).');
+    var ids = selected();
+    if (ids.length < 2) return toast('Scegli almeno due giocatori.');
+    if (ui.busy) return;
+    ui.busy = true;
     req('GET', root() + '/live').then(function (l) {
       if (l && l.id) { toast('C\'è già una serata aperta.'); return refresh(); }
-      var s = {}; s[session.pid] = { r: 0 };
-      return put('live', { id: newId(), d: ui.open.d, where: ui.open.where.trim().slice(0, 30), buyin: buyin, bounty: bounty, s: s }).then(function () { ui.open = { d: today(), where: '', buyin: '', bounty: '' }; resetClose(); return refresh(); });
+      var s = {}; ids.forEach(function (id) { s[id] = { r: 0 }; });
+      var night = { id: newId(), d: ui.open.d, where: ui.open.where.trim().slice(0, 30), buyin: buyin, bounty: bounty, s: s };
+      return put('live', night).then(function () {
+        logOp('ha avviato una partita il ' + itDate(night.d) + (night.where ? ' a casa di ' + night.where : '') + ' con ' + crowd(ids) + ' (' + ids.map(pn).join(', ') + '; ' + stakes(night) + ')');
+        ui.open = { d: today(), where: '', buyin: '', bounty: '' }; ui.sel = null; ui.newName = ''; resetClose(); return refresh();
+      });
+    }).catch(fail).then(function () { ui.busy = false; });
+  }
+  function addPick() {
+    var name = ui.newName.replace(/\s+/g, ' ').trim().slice(0, 16);
+    if (!name) return toast('Scrivi il nome.');
+    var pid = findByName(db, name);
+    (pid ? Promise.resolve(pid) : createPlayer(name).then(function (id) { logOp('ha aggiunto il nuovo giocatore ' + name); return id; })).then(function (id) {
+      ui.newName = ''; ui.sel = ui.sel || {}; ui.sel[id] = true; render();
     }).catch(fail);
   }
   function lastBuyin() { var g = TB.games(db, TB.mods(db)); return g.length ? g[g.length - 1].buyin : 500; }
@@ -130,14 +206,19 @@
   function koSum(l) { return Object.keys(l.s || {}).reduce(function (a, k) { return a + (+l.s[k].k || 0); }, 0); }
   function seatIds() { var l = live(); return l ? Object.keys(l.s || {}).map(safeId) : []; }
   function sit(pid) {
+    var l = live(); if (!l || (l.s && l.s[pid])) return;
     ui.order = []; ui.prizes = {};
-    put('live/s/' + pid, { r: 0 }).then(function () { return refresh(true); }).catch(fail);
+    (l.s = l.s || {})[pid] = { r: 0 }; render();
+    put('live/s/' + pid, { r: 0 }).then(function () {
+      logOp(pid === mine() ? 'si è seduto al tavolo della ' + nightOf(l) : 'ha aggiunto ' + pn(pid) + ' alla ' + nightOf(l));
+      return refresh(true);
+    }).catch(function (e) { fail(e); refresh(true); });
   }
   function addName() {
     var name = ui.newName.replace(/\s+/g, ' ').trim().slice(0, 16);
     if (!name) return toast('Scrivi il nome.');
     var pid = findByName(db, name);
-    (pid ? Promise.resolve(pid) : createPlayer(name)).then(function (id) {
+    (pid ? Promise.resolve(pid) : createPlayer(name).then(function (id) { logOp('ha aggiunto il nuovo giocatore ' + name); return id; })).then(function (id) {
       ui.newName = '';
       if (seatIds().indexOf(id) >= 0) { toast(name + ' è già seduto.'); return render(); }
       sit(id);
@@ -173,27 +254,29 @@
     var game = { d: l.d, where: l.where || '', buyin: l.buyin, bounty: +l.bounty || 0, note: ui.note.trim().slice(0, 140), by: session.name, t: Date.now(), s: s };
     if (h.w.length) game.hu = { w: h.w.join(''), l: h.l.join(''), b: h.b.join('') };
     var box = (read(LS + '-outbox') || []).filter(function (x) { return x.id !== l.id; });
-    box.push({ key: session.key, id: l.id, game: game });
+    var ids = seatIds(), rebuys = entries(l) - ids.length;
+    var text = 'ha chiuso la ' + nightOf(l) + ' con ' + crowd(ids) + ' (' + ids.map(pn).join(', ') + '; ' + stakes(l) + (rebuys ? ', rientri: ' + rebuys : '') + '). Vincitore: ' + pn(ui.order[0]) + ', premio ' + eur(pv[0] || 0);
+    box.push({ key: session.key, id: l.id, game: game, text: text, who: { by: session.pid, n: session.name } });
     store(LS + '-outbox', box);
     resetClose(); ui.view = 'classifica';
     render(); toast('Salvataggio in corso…'); flush();
   }
 
   // ---------- amministratore ----------
-  function admin(mod) {
+  function admin(mod, text) {
     if (!ui.admin) return toast('Scrivi prima il codice amministratore.');
     TBR.adminKey(ui.admin).then(function (A) {
       return req('PUT', 'boccioUnlock/' + A, { '.sv': 'timestamp' }).then(function () {
         mod.t = Date.now(); mod.by = session.name;
         return put('mods/' + newId(), mod);
-      }).then(function () { toast('Fatto.'); ui.confirm = ''; return refresh().then(render); });
+      }).then(function () { logOp(text); toast('Fatto.'); ui.confirm = ''; return refresh().then(render); });
     }).catch(function (e) { toast(e.denied ? 'Codice amministratore sbagliato.' : 'Nessuna connessione.'); });
   }
 
   // ---------- disegno ----------
-  var VIEWS = [['serata', '♠', 'Serata'], ['classifica', '♛', 'Classifica'], ['cassa', '€', 'Cassa'], ['storico', '♣', 'Storico'], ['profili', '♦', 'Profili']];
+  var VIEWS = [['serata', '♠', 'Serata'], ['classifica', '♛', 'Classifica'], ['cassa', '€', 'Cassa'], ['storico', '♣', 'Storico'], ['profili', '♦', 'Profili'], ['operazioni', '✎', 'Operazioni']];
   function render() {
-    seen = JSON.stringify(db) + offline + loaded;
+    seen = signature();
     var logged = !!(session && session.pid);
     nav.hidden = who.hidden = !logged;
     if (/[?&]setup/.test(location.search)) { nav.hidden = who.hidden = true; return renderSetup(); }
@@ -205,7 +288,7 @@
     var st = TB.stats(db), pending = (read(LS + '-outbox') || []).length;
     var warn = (offline ? '<div class="box"><p class="err">Sei senza rete: i dati potrebbero non essere aggiornati.</p></div>' : '') +
       (pending ? '<div class="box"><p class="err">' + pending + ' partita salvata sul telefono e non ancora inviata. Tieni aperta questa pagina.</p><button class="btn" data-act="flush">Riprova ora</button></div>' : '');
-    app.innerHTML = warn + (!loaded ? '<div class="box"><p class="sub">Carico i dati…</p></div>' : ({ serata: vNight, classifica: vRank, cassa: vCash, storico: vHistory, profili: vProfiles })[ui.view](st, m));
+    app.innerHTML = warn + (!loaded ? '<div class="box"><p class="sub">Carico i dati…</p></div>' : ({ serata: vNight, classifica: vRank, cassa: vCash, storico: vHistory, profili: vProfiles, operazioni: vOps })[ui.view](st, m));
   }
 
   function renderLogin() {
@@ -226,13 +309,20 @@
     var l = live(), name = function (id) { return TB.nameOf(db, m, TB.resolve(m, id)); };
     if (!l) {
       ui.closing = false;
+      if (!ui.sel) { ui.sel = {}; ui.sel[TB.resolve(m, session.pid)] = true; }
+      var all = Object.keys(db.players || {}).map(safeId).filter(function (id) { return TB.resolve(m, id) === id; })
+        .sort(function (a, b) { return name(a).localeCompare(name(b)); });
+      var n = selected().length;
       return '<div class="box"><h2>Nuova serata</h2><p class="sub">Per una partita già giocata, cambia la data.</p><div class="two">' +
         '<label class="lbl">Data<input type="date" data-f="open.d" value="' + esc(ui.open.d) + '"></label>' +
         '<label class="lbl">Quota (€)<input inputmode="decimal" data-f="open.buyin" value="' + esc(ui.open.buyin || String(lastBuyin() / 100)) + '"></label></div>' +
         '<div class="two"><label class="lbl">Taglia (€)<input inputmode="decimal" data-f="open.bounty" value="' + esc(ui.open.bounty || String(lastBounty() / 100)) + '"></label>' +
         '<label class="lbl">A casa di<input maxlength="30" data-f="open.where" value="' + esc(ui.open.where) + '"></label></div>' +
         '<p class="sub">Taglia: la parte di quota che va a chi elimina. 0 = senza taglie.</p>' +
-        '<button class="btn gold big" data-act="open">Apri la serata</button></div>';
+        '</div><div class="box"><h2>Chi gioca</h2><p class="sub">Tocca i nomi di chi è al tavolo.</p><div class="picks">' +
+        all.map(function (id) { return '<button type="button" class="btn small" data-act="pick" data-id="' + id + '" aria-pressed="' + !!ui.sel[id] + '">' + esc(name(id)) + '</button>'; }).join('') + '</div>' +
+        '<div class="row"><input class="grow" style="width:auto" data-f="newName" maxlength="16" placeholder="Nome nuovo" aria-label="Nome nuovo" value="' + esc(ui.newName) + '"><button class="btn" data-act="addpick">Aggiungi</button></div></div>' +
+        '<button class="btn gold big" data-act="open"' + (n < 2 ? ' disabled' : '') + '>Avvia partita (' + n + (n === 1 ? ' giocatore)' : ' giocatori)') + '</button>';
     }
     var ids = seatIds(), pot = potOf(l);
     if (ui.closing) return vClose(l, ids, pot, name);
@@ -375,6 +465,21 @@
       '<div class="box"><h2>Copia di sicurezza</h2><button class="btn" data-act="csv">Scarica tutte le partite (CSV)</button></div>';
   }
 
+  function vOps() {
+    var waiting = opsQueue.filter(function (x) { return x.key === session.key; });
+    var all = {};
+    Object.keys(opsData || {}).forEach(function (k) { all[k] = opsData[k]; });
+    waiting.forEach(function (x) { all[x.id] = x.op; });
+    var ids = Object.keys(all).sort().reverse();
+    var note = waiting.length ? '<p class="err">' + (waiting.length === 1 ? '1 operazione è' : waiting.length + ' operazioni sono') + ' solo su questo telefono: ' + (opsBlocked ? 'le regole Firebase vanno aggiornate.' : 'in attesa di invio.') + '</p>' : '';
+    return '<div class="box"><h2>Operazioni giocatori</h2><p class="sub">Le più recenti in alto. Dal sito non si possono modificare né cancellare.</p>' + note +
+      (ids.length ? '<div>' + ids.map(function (k) {
+        var o = all[k];
+        return '<div class="line col op"><span><b>' + esc(o.n) + '</b> ' + esc(o.m) + '</span><span class="meta">' + whenIt(o.t) + '</span></div>';
+      }).join('') + '</div>' : '<p class="sub">' + (opsData ? 'Nessuna operazione registrata.' : 'Carico…') + '</p>') +
+      (Object.keys(opsData || {}).length >= opsLimit ? '<button class="btn" data-act="more">Mostra le precedenti</button>' : '') + '</div>';
+  }
+
   function csv() {
     var m = TB.mods(db), rows = [['data', 'casa', 'giocatore', 'posto', 'quota_eur', 'rientri', 'premio_eur', 'eliminati', 'taglie_eur', 'saldo_eur', 'mano_vincente', 'mano_perdente', 'tavolo']];
     var n = function (c) { return (c / 100).toFixed(2).replace('.', ','); };
@@ -393,7 +498,7 @@
   // ---------- attivazione (una volta sola) ----------
   var setup = { pw: '', code: '', out: '' };
   function renderSetup() {
-    app.innerHTML = '<div class="box"><h2>Attiva il tabellone</h2><p class="sub">Si fa una volta sola, da chi gestisce il progetto Firebase. Niente di quello che scrivi qui viene inviato in rete.</p>' +
+    app.innerHTML = '<div class="box"><h2>Attiva il tabellone</h2><p class="sub">Lo fa chi gestisce il progetto Firebase, e va ripetuto solo quando cambiano le regole. Niente di quello che scrivi qui viene inviato in rete.</p>' +
       '<label class="lbl">Password del gruppo<input type="password" autocomplete="off" data-s="pw" value="' + esc(setup.pw) + '"></label>' +
       '<label class="lbl">Codice amministratore (solo tuo, almeno 8 caratteri)<input type="password" autocomplete="off" data-s="code" value="' + esc(setup.code) + '"></label>' +
       '<button class="btn gold big" data-act="rules">Crea le regole</button>' +
@@ -409,8 +514,11 @@
   var actions = {
     login: login,
     iam: function (d) { var m = TB.mods(db); enter(TB.resolve(m, d.id)); },
-    imnew: function () { createPlayer(ui.pick).then(enter).catch(fail); },
-    view: function (d) { ui.view = d.v; ui.confirm = ''; render(); window.scrollTo(0, 0); refresh(); },
+    imnew: function () { createPlayer(ui.pick).then(function (id) { enter(id); logOp('si è registrato come nuovo giocatore'); }).catch(fail); },
+    pick: function (d) { ui.sel[d.id] = !ui.sel[d.id]; render(); },
+    addpick: addPick,
+    more: function () { opsLimit += 200; fetchOps(); },
+    view: function (d) { ui.view = d.v; ui.confirm = ''; render(); window.scrollTo(0, 0); flushOps(); refresh(); },
     sort: function (d) { ui.sort = d.v; render(); },
     open: openNight,
     sit: function (d) { sit(d.id); },
@@ -419,7 +527,9 @@
       var l = live(); if (!l || !l.s[d.id] || (d.k !== 'r' && d.k !== 'k')) return;
       var v = Math.max(0, (+l.s[d.id][d.k] || 0) + +d.d);
       l.s[d.id][d.k] = v; if (d.k === 'r') ui.prizes = {}; render();
-      put('live/s/' + d.id + '/' + d.k, v).catch(fail);
+      var what = d.k === 'r' ? (+d.d > 0 ? 'ha segnato un rientro per ' : 'ha tolto un rientro a ') : (+d.d > 0 ? 'ha segnato un\'eliminazione per ' : 'ha tolto un\'eliminazione a ');
+      var text = what + pn(d.id) + ' (ora ' + v + ') nella ' + nightOf(l);
+      put('live/s/' + d.id + '/' + d.k, v).then(function () { logOp(text); }).catch(fail);
     },
     slot: function (d) { ui.slot = d.k; render(); },
     rank: function (d) { ui.rank = d.v; render(); },
@@ -433,10 +543,18 @@
       render();
     },
     uncard: function (d) { ui.hu[d.k].splice(+d.i, 1); ui.slot = d.k; render(); },
-    stand: function (d) { ui.prizes = {}; req('DELETE', root() + '/live/s/' + d.id).then(function () { return refresh(true); }).catch(fail); },
+    stand: function (d) {
+      var l = live(); if (!l || !l.s[d.id]) return;
+      var text = d.id === mine() ? 'si è tolto dalla ' + nightOf(l) : 'ha tolto ' + pn(d.id) + ' dalla ' + nightOf(l);
+      ui.prizes = {}; delete l.s[d.id]; render();
+      req('DELETE', root() + '/live/s/' + d.id).then(function () { logOp(text); return refresh(true); }).catch(function (e) { fail(e); refresh(true); });
+    },
     drop: function () {
       if (ui.confirm !== 'drop') { ui.confirm = 'drop'; return render(); }
-      ui.confirm = ''; req('DELETE', root() + '/live').then(function () { return refresh(); }).catch(fail);
+      ui.confirm = '';
+      var l = live(), ids = seatIds(); if (!l) return render();
+      var text = 'ha annullato la ' + nightOf(l) + ' con ' + crowd(ids) + ' (' + ids.map(pn).join(', ') + ')';
+      req('DELETE', root() + '/live').then(function () { logOp(text); return refresh(); }).catch(fail);
     },
     closing: function () { resetClose(); ui.closing = true; render(); window.scrollTo(0, 0); },
     back: function () { ui.closing = false; render(); },
@@ -450,24 +568,32 @@
       refresh().then(function () {
         var x = TB.settle(TB.stats(db).players)[+d.i];
         if (!x || 'pay' + x.f + x.to + x.c !== d.k) { toast('I conti sono cambiati: ricontrolla.'); return render(); }
-        return put('pays/' + newId(), { f: x.f, to: x.to, c: x.c, d: today(), by: session.name, t: Date.now() }).then(function () { return refresh().then(render); });
+        return put('pays/' + newId(), { f: x.f, to: x.to, c: x.c, d: today(), by: session.name, t: Date.now() }).then(function () { logOp('ha segnato pagato: ' + pn(x.f) + ' → ' + pn(x.to) + ', ' + eur(x.c)); return refresh().then(render); });
       }).catch(fail);
     },
-    void: function (d) { if (ui.confirm !== d.id) { ui.confirm = d.id; return render(); } admin({ k: 'void', a: d.id }); },
+    void: function (d) {
+      if (ui.confirm !== d.id) { ui.confirm = d.id; return render(); }
+      var g = (db.games || {})[d.id], p = (db.pays || {})[d.id], text = 'ha cancellato una registrazione';
+      if (g) {
+        var ids = Object.keys(g.s || {}), win = ids.filter(function (id) { return +g.s[id].pos === 1; })[0];
+        text = 'ha cancellato la ' + nightOf(g) + ' (' + crowd(ids) + (win ? ', vinta da ' + pn(win) : '') + ')';
+      } else if (p) text = 'ha annullato il pagamento ' + pn(p.f) + ' → ' + pn(p.to) + ' di ' + eur(+p.c);
+      admin({ k: 'void', a: d.id }, text);
+    },
     merge: function () {
       var a = ui.merge.a, b = ui.merge.b;
       if (!a || !b || a === b) return toast('Scegli due profili diversi.');
       var g = TB.sharedGame(db, a, b);
       if (g) return toast('Impossibile: il ' + itDate(g.d) + ' hanno giocato entrambi, quindi sono due persone.');
-      ui.merge = { a: '', b: '' }; admin({ k: 'merge', a: a, b: b });
+      ui.merge = { a: '', b: '' }; admin({ k: 'merge', a: a, b: b }, 'ha unito il profilo ' + pn(a) + ' nel profilo ' + pn(b));
     },
-    unmerge: function (d) { admin({ k: 'unmerge', a: d.id }); },
+    unmerge: function (d) { admin({ k: 'unmerge', a: d.id }, 'ha separato il profilo ' + TB.nameOf(db, TB.mods(db), d.id)); },
     rename: function () {
       var n = ui.rename.b.replace(/\s+/g, ' ').trim().slice(0, 16), a = ui.rename.a;
       if (!a || !n) return toast('Scegli il giocatore e scrivi il nome nuovo.');
       var other = findByName(db, n);
       if (other && other !== a) return toast('Quel nome è già di un altro profilo: uniscili.');
-      ui.rename = { a: '', b: '' }; admin({ k: 'rename', a: a, b: n });
+      ui.rename = { a: '', b: '' }; admin({ k: 'rename', a: a, b: n }, 'ha cambiato il nome di ' + pn(a) + ' in ' + n);
     },
     csv: csv,
     rules: makeRules,
@@ -498,7 +624,7 @@
     if (e.key !== 'Enter') return;
     var f = e.target.dataset && e.target.dataset.f;
     if (f === 'login.pw' || f === 'login.name') login();
-    else if (f === 'newName') addName();
+    else if (f === 'newName') { if (live()) addName(); else addPick(); }
     else if (e.target.tagName === 'INPUT') e.target.blur();
   });
 
