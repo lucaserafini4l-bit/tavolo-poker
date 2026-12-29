@@ -312,7 +312,7 @@
       award('♦', true, 'Re dei rientri', reb.rebuys ? reb : null, reb.rebuys + (reb.rebuys === 1 ? ' rientro' : ' rientri')) +
       award('♣', false, 'Il cacciatore', hunter.kos ? hunter : null, hunter.kos + (hunter.kos === 1 ? ' eliminato' : ' eliminati')) + '</div>' +
       (q.length < 2 ? '<p class="sub">Squalo e pollo si assegnano quando almeno due giocatori arrivano a ' + TB.MIN_GAMES + ' partite.</p>' : '') +
-      '<div class="box"><h2>Chi è sopra e chi è sotto</h2><p class="sub">Saldo in € = premi e taglie − quote e rientri. ' + games.length + (games.length === 1 ? ' partita, ' : ' partite, ') + (games[0].d === games[games.length - 1].d ? 'il ' + itDate(games[0].d) : 'dal ' + itDate(games[0].d) + ' al ' + itDate(games[games.length - 1].d)) + '.</p>' +
+      '<div class="box"><h2>Chi è sopra e chi è sotto</h2><p class="sub">Saldo in € = premi e taglie − quote e rientri. Fonte: partite salvate nel tabellone, ' + games.length + (games.length === 1 ? ' partita, ' : ' partite, ') + (games[0].d === games[games.length - 1].d ? 'il ' + itDate(games[0].d) : 'dal ' + itDate(games[0].d) + ' al ' + itDate(games[games.length - 1].d)) + '.</p>' +
       '<div class="seg" role="group" aria-label="Ordina per">' + [['net', 'Saldo'], ['roi', 'Resa'], ['wins', 'Vittorie']].map(function (s) { return '<button class="btn small" data-act="sort" data-v="' + s[0] + '" aria-pressed="' + (ui.sort === s[0]) + '">' + s[1] + '</button>'; }).join('') + '</div><div>' +
       rows.map(function (p) {
         var w = (Math.abs(p.net) / max * 50).toFixed(1);
