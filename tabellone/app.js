@@ -46,7 +46,7 @@
       if (onlyLive) {
         db.live = d;
         if (d && Object.keys(d.s || {}).some(function (id) { return !(db.players && db.players[id]); })) return refresh();
-      } else { db = d || {}; loaded = true; }
+      } else { db = TB.withRoster(d || {}); loaded = true; }
       offline = false; update();
     }).catch(function (e) {
       if (e.denied) { logout(); ui.error = 'Accesso rifiutato: password sbagliata o database non ancora attivato.'; render(); }
@@ -90,7 +90,7 @@
     if (!name || !pw) { ui.error = 'Scrivi il tuo nome e la password del gruppo.'; return render(); }
     TBR.groupKey(pw).then(function (key) {
       return req('GET', 'boccio/' + key).then(function (data) {
-        data = data || {}; ui.error = '';
+        data = TB.withRoster(data || {}); ui.error = '';
         var pid = findByName(data, name);
         session = { key: key, name: name, pid: pid }; db = data; loaded = true;
         if (pid) return enter(pid);

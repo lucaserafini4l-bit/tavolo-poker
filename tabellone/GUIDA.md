@@ -25,3 +25,7 @@ Classifica (saldo, resa, vittorie, eliminati, rientri), chi deve pagare chi, sto
 - Chi ha la password può aggiungere partite e pagamenti e modificare la serata in corso. Partite e pagamenti salvati li cancella solo l'amministratore.
 - La password protegge da curiosi, non da un attacco mirato: non inserire dati sensibili.
 - Senza rete non si apre né si modifica la serata. Una partita già compilata resta sul telefono e parte quando torna la rete.
+
+## Giocatori
+
+I giocatori abituali sono già in elenco: entra scrivendo il tuo nome com'è in lista, più la password. Chi è nuovo scrive il proprio nome e sceglie **No, sono un giocatore nuovo**. L'elenco di partenza è in `logic.js` (`ROSTER`).
