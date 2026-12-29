@@ -19,6 +19,7 @@ var DL = (function () {
         levels: (cfg.levels || PRESET_LEVELS).map(function (l) { return [l[0], l[1]]; }),
         minutes: cfg.minutes || 10,
         buyIn: cfg.buyIn == null ? 10 : cfg.buyIn,
+        bounty: cfg.bounty || 0,
         payout: cfg.payout || defaultPayout(names.length),
         trackChips: cfg.trackChips !== false
       },
@@ -45,7 +46,7 @@ var DL = (function () {
     var sb = nextAlive(st, d), bb = nextAlive(st, sb);
     return { dealer: d, sb: sb, bb: bb, firstPre: nextAlive(st, bb), firstPost: sb };
   }
-  // Position names for the calculator (UTG ... BTN, SB, BB) for every alive seat.
+  // Position names (UTG ... BTN, SB, BB) for every alive seat.
   function positionNames(st) {
     var s = seats(st), a = alive(st).length, names = {};
     if (a < 2) return names;
@@ -186,28 +187,46 @@ var DL = (function () {
       var share = Math.floor(pot.amount / w.length), rest = pot.amount - share * w.length;
       w.forEach(function (id, j) { st.players[byId[id]].stack += share + (j < rest ? 1 : 0); });
     });
+    var paid = ps.map(function (pot, k) { var w = (winners[k] || []).filter(function (id) { return pot.eligible.indexOf(id) >= 0; }); return w.length ? w : pot.eligible; });
+    // chi elimina: i vincitori dell'ultimo piatto a cui partecipava l'eliminato
+    var koBy = {};
+    ps.forEach(function (pot, k) { pot.eligible.forEach(function (id) { koBy[id] = paid[k].filter(function (w) { return w !== id; }); }); });
     st.log.push({ hand: h.no, pots: ps.map(function (p, k) { return { amount: p.amount, winners: winners[k] || p.eligible }; }) });
     st.hand = null;
-    return eliminate(st, h.startStacks);
+    return eliminate(st, h.startStacks, koBy);
   }
-  function eliminate(st, startStacks) {
+  // La taglia di p va a chi lo ha eliminato; con un pari merito si divide.
+  function credit(st, p, by) {
+    p.koBy = (by || []).slice();
+    p.koBy.forEach(function (id) { st.players.forEach(function (q) { if (q.id === id) q.ko = (q.ko || 0) + 1 / p.koBy.length; }); });
+  }
+  function uncredit(st, p) {
+    (p.koBy || []).forEach(function (id) { st.players.forEach(function (q) { if (q.id === id) q.ko = Math.max(0, (q.ko || 0) - 1 / p.koBy.length); }); });
+    p.koBy = [];
+  }
+  function bountyOf(st, p) {
+    var last = !p.out && alive(st).length === 1; // il vincitore tiene la propria taglia
+    return Math.round((st.cfg.bounty || 0) * ((p.ko || 0) + (last ? 1 : 0)) * 100) / 100;
+  }
+  function eliminate(st, startStacks, koBy) {
     var aliveBefore = alive(st).length;
     var busted = st.players.filter(function (p) { return !p.out && p.stack <= 0; });
     busted.sort(function (a, b) { return (startStacks[a.id] || 0) - (startStacks[b.id] || 0); }); // smaller stack busts "first"
-    busted.forEach(function (p, k) { p.out = true; p.stack = 0; p.place = aliveBefore - k; });
+    busted.forEach(function (p, k) { p.out = true; p.stack = 0; p.place = aliveBefore - k; credit(st, p, (koBy || {})[p.id]); });
     var left = alive(st);
     if (left.length === 1) left[0].place = 1;
     return busted;
   }
-  function setStack(st, i, v) {
+  function setStack(st, i, v, by) {
     var p = st.players[i]; p.stack = Math.max(0, Math.round(v));
-    if (p.stack === 0 && !p.out) { var a = alive(st).length; p.out = true; p.place = a; var left = alive(st); if (left.length === 1) left[0].place = 1; }
+    if (p.stack === 0 && !p.out) { var a = alive(st).length; p.out = true; p.place = a; credit(st, p, by == null ? [] : [by]); var left = alive(st); if (left.length === 1) left[0].place = 1; }
     return st;
   }
   function revive(st, i, stack) {
     var p = st.players[i]; if (!p.out) return st;
     // shift places of players eliminated after (better place than) this one
     st.players.forEach(function (q) { if (q.out && q.place != null && q.place > p.place) q.place--; });
+    uncredit(st, p);
     p.out = false; p.place = null; p.stack = stack;
     st.players.forEach(function (q) { if (!q.out) q.place = null; });
     return st;
@@ -220,7 +239,7 @@ var DL = (function () {
     return { chips: chips, expected: st.cfg.startStack * st.players.length, alive: a.length, avg: a.length ? chips / a.length : 0 };
   }
   function prizes(st) {
-    var pool = st.cfg.buyIn * st.players.length, pay = st.cfg.payout, sum = 0;
+    var pool = (st.cfg.buyIn - (st.cfg.bounty || 0)) * st.players.length, pay = st.cfg.payout, sum = 0;
     pay.forEach(function (x) { sum += x; });
     return pay.map(function (pct, i) { return { place: i + 1, pct: pct, amount: sum ? Math.round(pool * pct / sum * 100) / 100 : 0 }; });
   }
@@ -228,7 +247,7 @@ var DL = (function () {
   return { PRESET_LEVELS: PRESET_LEVELS, PRESET_50: PRESET_50, defaultPayout: defaultPayout, newTournament: newTournament, alive: alive, nextAlive: nextAlive,
     seats: seats, positionNames: positionNames, posLabels: posLabels, levelBlinds: levelBlinds, timerNow: timerNow, timerStart: timerStart,
     timerPause: timerPause, timerSetLevel: timerSetLevel, timerReset: timerReset, startHand: startHand, act: act, nextStreet: nextStreet,
-    pots: pots, potTotal: potTotal, award: award, setStack: setStack, revive: revive, totals: totals, prizes: prizes,
+    bountyOf: bountyOf, pots: pots, potTotal: potTotal, award: award, setStack: setStack, revive: revive, totals: totals, prizes: prizes,
     maxStreet: maxStreet, toCall: toCall, minRaiseTo: minRaiseTo, inHand: inHand };
 })();
 if (typeof module !== 'undefined') module.exports = DL;

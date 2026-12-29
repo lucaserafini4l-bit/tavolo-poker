@@ -1,13 +1,7 @@
 const fs=require('fs');const src=p=>fs.readFileSync(__dirname+'/src/'+p,'utf8');
-const nash=JSON.parse(src('nash.json'));
 const scripts=[
-  src('engine.js'),
-  'var PREFLOP = '+src('preflop.json').trim()+';',
-  src('advice.js'),
-  'var NASH = '+JSON.stringify(nash)+';',
   src('dealer.js'),
   src('app.js'),
-  src('calc.js'),
 ].map(s=>'<script>\n'+s+'\n</script>').join('\n');
 const fonts='<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">';
 const css='<style>\n'+src('styles.css')+'\n</style>';
@@ -20,7 +14,7 @@ const full=`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tavolo Poker</title>
-<meta name="description" content="Timer dei bui, frecce di piccolo e grande buio, piatto, classifica e calcolatore di probabilità per le serate di poker.">
+<meta name="description" content="Timer dei bui, frecce di piccolo e grande buio, piatto, classifica e tabellone storico per le serate di poker.">
 <meta name="theme-color" content="#0d1714">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -45,7 +39,7 @@ fs.writeFileSync(__dirname+'/dist/index.html',full);
 fs.writeFileSync(__dirname+'/preview.html','<title>Tavolo Poker</title>\n'+fonts+'\n'+css+'\n'+body+'\n'+scripts+'\n');
 fs.writeFileSync(__dirname+'/dist/manifest.webmanifest',JSON.stringify({
   name:'Tavolo Poker',short_name:'Tavolo Poker',lang:'it',start_url:'./',scope:'./',display:'standalone',orientation:'any',
-  background_color:'#0d1714',theme_color:'#0d1714',description:'Timer dei bui, piatto, classifica e calcolatore per le serate di poker.',
+  background_color:'#0d1714',theme_color:'#0d1714',description:'Timer dei bui, piatto, classifica e tabellone storico per le serate di poker.',
   icons:[{src:'icon-192.png',sizes:'192x192',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png',purpose:'maskable'},{src:'icon.svg',sizes:'any',type:'image/svg+xml'}]
 },null,2));
 fs.writeFileSync(__dirname+'/dist/sw.js',`// Service worker: rende l'app disponibile anche senza connessione.

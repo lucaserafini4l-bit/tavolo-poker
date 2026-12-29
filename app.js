@@ -22,14 +22,13 @@ var TP = (function () {
   st = load();
 
   // ---------------- navigation
-  var views = ['tavolo', 'piatto', 'classifica', 'calc', 'impostazioni'];
+  var views = ['tavolo', 'piatto', 'classifica', 'impostazioni'];
   function show(v) {
     views.forEach(function (x) { $('v-' + x).hidden = x !== v; });
     Array.prototype.forEach.call(document.querySelectorAll('.nav button'), function (b) { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     try { localStorage.setItem(KEY + '-view', v); } catch (e) {}
     renderAll();
     window.scrollTo(0, 0);
-    if (v === 'calc' && window.CALC) CALC.syncFromTable();
   }
   Array.prototype.forEach.call(document.querySelectorAll('.nav button'), function (b) { b.onclick = function () { show(b.dataset.view); }; });
 
@@ -217,6 +216,7 @@ var TP = (function () {
       (p.out ? '<p class="note">Eliminato al ' + p.place + '° posto.</p><label class="field"><span class="lbl">Rientra con fiches</span><input id="ssRe" type="number" inputmode="numeric" value="' + st.cfg.startStack + '"></label>' :
         '<label class="field"><span class="lbl">Fiches</span><input id="ssStack" type="number" inputmode="numeric" value="' + p.stack + '"></label>' +
         '<div class="quick"><button class="btn" data-d="-' + bb + '">−' + fmt(bb) + '</button><button class="btn" data-d="' + bb + '">+' + fmt(bb) + '</button><button class="btn" data-d="-' + (bb * 5) + '">−' + fmt(bb * 5) + '</button><button class="btn" data-d="' + (bb * 5) + '">+' + fmt(bb * 5) + '</button></div>') +
+      (!p.out && st.cfg.bounty > 0 ? '<label class="field"><span class="lbl">Se lo elimini, la taglia va a</span><select id="ssBy" class="inp"><option value="">Nessuno</option>' + st.players.filter(function (q) { return !q.out && q.id !== p.id; }).map(function (q) { return '<option value="' + q.id + '">' + esc(q.name) + '</option>'; }).join('') + '</select></label>' : '') +
       '<div class="row">' + (p.out ? '<button class="btn" id="ssRevive">Riammetti</button>' : '<button class="btn" id="ssDealer">Metti qui il mazziere</button><button class="btn danger" id="ssOut">Elimina</button>') +
       '<span class="spacer"></span><button class="btn primary" id="ssSave">Salva</button></div>',
       function (el, close) {
@@ -224,18 +224,20 @@ var TP = (function () {
         el.querySelector('#ssSave').onclick = function () {
           snapshot();
           p.name = el.querySelector('#ssName').value.trim() || p.name;
-          var sInp = el.querySelector('#ssStack'); if (sInp) DL.setStack(st, i, +sInp.value || 0);
+          var sInp = el.querySelector('#ssStack'); if (sInp) DL.setStack(st, i, +sInp.value || 0, killer(el));
           save(); close(); renderAll();
         };
         var d = el.querySelector('#ssDealer'); if (d) d.onclick = function () { snapshot(); st.button = i; if (st.hand && !st.cfg.trackChips) st.hand = null; save(); close(); renderAll(); };
         var o = el.querySelector('#ssOut');
         if (o) o.onclick = function () {
-          if (o.dataset.confirm) { snapshot(); DL.setStack(st, i, 0); if (st.hand && st.hand.bets[p.id]) st.hand.bets[p.id].folded = true; save(); close(); renderAll(); }
+          if (o.dataset.confirm) { snapshot(); DL.setStack(st, i, 0, killer(el)); if (st.hand && st.hand.bets[p.id]) st.hand.bets[p.id].folded = true; save(); close(); renderAll(); }
           else { o.dataset.confirm = 1; o.textContent = 'Conferma eliminazione'; }
         };
         var r = el.querySelector('#ssRevive'); if (r) r.onclick = function () { snapshot(); DL.revive(st, i, +el.querySelector('#ssRe').value || st.cfg.startStack); p.name = el.querySelector('#ssName').value.trim() || p.name; save(); close(); renderAll(); };
       });
   }
+
+  function killer(el) { var k = el.querySelector('#ssBy'); return k && k.value !== '' ? +k.value : null; }
 
   // ---------------- pot manager
   var raiseOpen = null;
@@ -333,7 +335,10 @@ var TP = (function () {
   // ---------------- ranking & prizes
   function renderRank() {
     var P = st.players, pr = DL.prizes(st), bb = DL.levelBlinds(st).bb;
-    var pool = st.cfg.buyIn * P.length;
+    var bounty = st.cfg.bounty || 0, pool = (st.cfg.buyIn - bounty) * P.length;
+    var eur = function (v) { return v.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' }); };
+    $('koNote').hidden = !bounty;
+    $('koNote').textContent = bounty ? 'In più ' + eur(bounty * P.length) + ' di taglie: ' + eur(bounty) + ' per ogni eliminato.' + (P.some(function (p) { return p.ko; }) ? ' Finora: ' + P.filter(function (p) { return DL.bountyOf(st, p); }).map(function (p) { return p.name + ' ' + eur(DL.bountyOf(st, p)); }).join(', ') + '.' : '') : '';
     $('poolTot').textContent = pool.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
     var ph = '<tr><th>Posto</th><th class="r">Quota</th><th class="r">Premio</th><th>Assegnato a</th></tr>';
     pr.forEach(function (x) {
@@ -355,7 +360,7 @@ var TP = (function () {
     $('rankTable').innerHTML = h;
     var wc = $('winnerCard');
     wc.hidden = alive.length !== 1;
-    if (alive.length === 1) { $('winnerName').textContent = alive[0].name; $('winnerPrize').textContent = pr[0] ? 'Premio ' + pr[0].amount.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' }) : ''; }
+    if (alive.length === 1) { $('winnerName').textContent = alive[0].name; $('winnerPrize').textContent = (pr[0] ? 'Premio ' + eur(pr[0].amount) : '') + (bounty ? ' + taglie ' + eur(DL.bountyOf(st, alive[0])) : ''); }
   }
 
   // ---------------- settings
@@ -382,7 +387,7 @@ var TP = (function () {
     Array.prototype.forEach.call(pl.querySelectorAll('[data-down]'), function (b) { b.onclick = function () { mv(+b.dataset.down, 1); }; });
     Array.prototype.forEach.call(pl.querySelectorAll('[data-del]'), function (b) { b.onclick = function () { draft.names.splice(+b.dataset.del, 1); draft.dirty = true; renderSettings(); }; });
     $('sAddP').disabled = draft.names.length >= 10;
-    $('sStart').value = draft.start; $('sBuy').value = st.cfg.buyIn;
+    $('sStart').value = draft.start; $('sBuy').value = st.cfg.buyIn; $('sBounty').value = st.cfg.bounty || 0;
     // payout
     var po = $('sPayout'), ph = '';
     st.cfg.payout.forEach(function (x, i) { ph += '<label class="lbl" style="display:flex;gap:6px;align-items:center">' + (i + 1) + '° <input type="number" inputmode="numeric" data-po="' + i + '" value="' + x + '" aria-label="Percentuale ' + (i + 1) + '° posto">%</label>'; });
@@ -416,7 +421,8 @@ var TP = (function () {
   }
   $('sAddP').onclick = function () { draft.names.push('Giocatore ' + (draft.names.length + 1)); draft.dirty = true; renderSettings(); };
   $('sStart').onchange = function () { draft.start = Math.max(1, Math.round(+$('sStart').value || 1000)); draft.dirty = draft.start !== st.cfg.startStack || draft.dirty; renderSettings(); };
-  $('sBuy').onchange = function () { st.cfg.buyIn = Math.max(0, +String($('sBuy').value).replace(',', '.') || 0); save(); renderAll(); };
+  $('sBuy').onchange = function () { st.cfg.buyIn = Math.max(0, +String($('sBuy').value).replace(',', '.') || 0); st.cfg.bounty = Math.min(st.cfg.bounty || 0, st.cfg.buyIn); save(); renderAll(); };
+  $('sBounty').onchange = function () { st.cfg.bounty = Math.min(st.cfg.buyIn, Math.max(0, +String($('sBounty').value).replace(',', '.') || 0)); save(); renderAll(); };
   $('sAddL').onclick = function () { var L = st.cfg.levels, l = L[L.length - 1]; L.push([l[0] + (L.length > 1 ? l[0] - L[L.length - 2][0] : l[0]), l[1] + (L.length > 1 ? l[1] - L[L.length - 2][1] : l[1])]); save(); renderAll(); };
   $('presetOurs').onclick = function () { st.cfg.levels = DL.PRESET_LEVELS.map(function (l) { return l.slice(); }); st.timer.level = Math.min(st.timer.level, 4); save(); renderAll(); };
   $('presetDouble').onclick = function () { st.cfg.levels = [[20, 40], [40, 80], [80, 160], [160, 320], [320, 640]]; st.timer.level = Math.min(st.timer.level, 4); save(); renderAll(); };
@@ -433,7 +439,7 @@ var TP = (function () {
         el.querySelector('#nCancel').onclick = close;
         el.querySelector('#nOk').onclick = function () {
           var c = st.cfg;
-          st = DL.newTournament({ names: names, startStack: draft.start, levels: c.levels, minutes: c.minutes, buyIn: c.buyIn, payout: names.length !== st.players.length ? DL.defaultPayout(names.length) : c.payout, trackChips: c.trackChips });
+          st = DL.newTournament({ names: names, startStack: draft.start, levels: c.levels, minutes: c.minutes, buyIn: c.buyIn, bounty: c.bounty, payout: names.length !== st.players.length ? DL.defaultPayout(names.length) : c.payout, trackChips: c.trackChips });
           st.cfg.sound = c.sound; st.cfg.vibe = c.vibe;
           history = []; makeDraft(); save(); close(); show('tavolo');
         };
