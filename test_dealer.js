@@ -29,4 +29,13 @@ DL.award(t,[[0,2]]);console.log(t.players.map(p=>p.stack).join(' '),'sum',DL.tot
 let tm=DL.newTournament({minutes:10});DL.timerStart(tm,0);DL.timerNow(tm,10*60000+5);assert.strictEqual(tm.timer.level,1);DL.timerNow(tm,100*60000);assert.strictEqual(tm.timer.level,4);
 DL.timerPause(tm,100*60000);console.log('remaining',tm.timer.remaining);
 console.log('prizes',JSON.stringify(DL.prizes(st)));
+// taglie: il montepremi scende e ogni eliminato paga chi lo batte
+let k=DL.newTournament({names:['A','B','C'],buyIn:10,bounty:4,payout:[100]});
+assert.strictEqual(DL.prizes(k)[0].amount,18);
+DL.startHand(k);DL.act(k,0,'allin');DL.act(k,1,'allin');DL.act(k,2,'allin');DL.award(k,[[0]]);
+assert.deepStrictEqual(k.players.map(p=>DL.bountyOf(k,p)),[12,0,0]); // 2 eliminati + la propria
+DL.revive(k,1,500);assert.strictEqual(k.players[0].ko,1);
+DL.setStack(k,1,0,0);assert.strictEqual(DL.bountyOf(k,k.players[0]),12);
+let z=DL.newTournament({names:['A','B','C'],bounty:4});DL.startHand(z);z.players[2].stack=0;z.players[2].stack=10;
+DL.setStack(z,2,0);assert.strictEqual(z.players.reduce((a,p)=>a+(p.ko||0),0),0); // senza indicare chi: nessuna taglia
 console.log('ALL OK');
