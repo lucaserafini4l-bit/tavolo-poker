@@ -4,7 +4,7 @@
   var LS = 'tabellone-v1';
   var app = document.getElementById('app'), nav = document.getElementById('nav'), who = document.getElementById('who');
   var session = null, db = {}, seen = '', loaded = false, offline = false;
-  var ui = { view: 'serata', sort: 'net', closing: false, order: [], prizes: {}, note: '', admin: '', open: { d: today(), where: '', buyin: '', bounty: '' }, hu: { w: [], l: [], b: [] }, slot: 'w', rank: '', newName: '', login: { name: '', pw: '' }, merge: { a: '', b: '' }, rename: { a: '', b: '' }, error: '', pick: null, confirm: '', sel: null, busy: false };
+  var ui = { view: 'serata', sort: 'net', closing: false, order: [], prizes: {}, note: '', admin: '', open: { d: today(), where: '', buyin: '', bounty: '' }, hu: { w: [], l: [], b: [] }, slot: 'w', rank: '', newName: '', login: { name: '', pw: '' }, merge: { a: '', b: '' }, rename: { a: '', b: '' }, error: '', pick: null, confirm: '', sel: null, busy: false, ask: null };
   var opsData = null, opsLimit = 200, opsBusy = false, opsBlocked = false;
 
   // ---------- utilità ----------
@@ -128,7 +128,7 @@
   function clearLive(id) { req('GET', root() + '/live').then(function (l) { if (l && l.id === id) return req('DELETE', root() + '/live'); }).then(function () { return refresh(true); }).catch(function () {}); }
 
   // ---------- accesso ----------
-  function logout() { session = null; db = {}; loaded = false; store(LS, null); ui.pick = null; ui.admin = ''; ui.login.pw = ''; ui.sel = null; opsData = null; opsBlocked = false; }
+  function logout() { session = null; db = {}; loaded = false; store(LS, null); ui.pick = null; ui.admin = ''; ui.ask = null; ui.login.pw = ''; ui.sel = null; opsData = null; opsBlocked = false; }
   function findByName(data, name) {
     var m = TB.mods(data), n = name.toLowerCase();
     var hit = Object.keys(data.players || {}).filter(function (id) {
@@ -269,8 +269,17 @@
       return req('PUT', 'boccioUnlock/' + A, { '.sv': 'timestamp' }).then(function () {
         mod.t = Date.now(); mod.by = session.name;
         return put('mods/' + newId(), mod);
-      }).then(function () { logOp(text); toast('Fatto.'); ui.confirm = ''; return refresh().then(render); });
+      }).then(function () { logOp(text); toast('Fatto.'); ui.confirm = ''; ui.ask = null; return refresh().then(render); });
     }).catch(function (e) { toast(e.denied ? 'Codice amministratore sbagliato.' : 'Nessuna connessione.'); });
+  }
+
+  function erase(id) {
+    var g = (db.games || {})[id], p = (db.pays || {})[id], text = 'ha cancellato una registrazione';
+    if (g) {
+      var ids = Object.keys(g.s || {}), win = ids.filter(function (x) { return +g.s[x].pos === 1; })[0];
+      text = 'ha cancellato la ' + nightOf(g) + ' (' + crowd(ids) + (win ? ', vinta da ' + pn(win) : '') + ')';
+    } else if (p) text = 'ha annullato il pagamento ' + pn(p.f) + ' → ' + pn(p.to) + ' di ' + eur(+p.c);
+    admin({ k: 'void', a: id }, text);
   }
 
   // ---------- disegno ----------
@@ -445,7 +454,10 @@
           return '<div class="line"><span class="pos">' + (s.pos ? +s.pos + '°' : '·') + '</span><span class="grow nm">' + esc(name(id)) + (+s.r ? '<span class="meta">rientri: ' + (+s.r) + '</span>' : '') + (TB.seatBounty(g, s) ? '<span class="meta">eliminati: ' + (+s.k || 0) + ' · taglie ' + eur(TB.seatBounty(g, s)) + '</span>' : '') + '</span><span class="money ' + cls(net) + '">' + signed(net) + '</span></div>';
         }).join('') + '</div>' + (hu ? '<div class="final"><span><small>Mano vincente</small>' + cardsHtml(hu.w) + '</span><span><small>Mano perdente</small>' + cardsHtml(hu.l) + '</span>' + (hu.b && TB.isCards(hu.b, hu.b.length / 2) ? '<span><small>Tavolo</small>' + cardsHtml(hu.b) + '</span>' : '') + '</div>' : '') +
         (g.note ? '<p class="sub">Note: ' + esc(g.note) + '</p>' : '') +
-        (ui.admin ? '<button class="btn small danger" data-act="void" data-id="' + safeId(g.id) + '">' + (ui.confirm === g.id ? 'Tocca ancora per cancellare' : 'Cancella partita') + '</button>' : '') + '</div>';
+        (ui.ask === g.id
+          ? '<label class="lbl">Codice amministratore<input type="password" autocomplete="off" data-f="admin" value="' + esc(ui.admin) + '"></label>' +
+            '<button class="btn danger" data-act="voidnow" data-id="' + safeId(g.id) + '">Cancella definitivamente</button><button class="btn" data-act="keep">Tieni la partita</button>'
+          : '<button class="btn small danger" data-act="void" data-id="' + safeId(g.id) + '">' + (ui.confirm === g.id ? 'Tocca ancora per cancellare' : 'Cancella partita') + '</button>') + '</div>';
     }).join('');
   }
 
@@ -572,14 +584,12 @@
       }).catch(fail);
     },
     void: function (d) {
+      if (!ui.admin && (db.games || {})[d.id]) { ui.ask = d.id; return render(); }
       if (ui.confirm !== d.id) { ui.confirm = d.id; return render(); }
-      var g = (db.games || {})[d.id], p = (db.pays || {})[d.id], text = 'ha cancellato una registrazione';
-      if (g) {
-        var ids = Object.keys(g.s || {}), win = ids.filter(function (id) { return +g.s[id].pos === 1; })[0];
-        text = 'ha cancellato la ' + nightOf(g) + ' (' + crowd(ids) + (win ? ', vinta da ' + pn(win) : '') + ')';
-      } else if (p) text = 'ha annullato il pagamento ' + pn(p.f) + ' → ' + pn(p.to) + ' di ' + eur(+p.c);
-      admin({ k: 'void', a: d.id }, text);
+      erase(d.id);
     },
+    voidnow: function (d) { erase(d.id); },
+    keep: function () { ui.ask = null; ui.admin = ''; render(); },
     merge: function () {
       var a = ui.merge.a, b = ui.merge.b;
       if (!a || !b || a === b) return toast('Scegli due profili diversi.');
